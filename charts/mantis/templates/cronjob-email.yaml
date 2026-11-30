@@ -1,0 +1,81 @@
+{{- $e := .Values.mantis.email -}}
+{{- if and $e.enabled (eq $e.delivery "cronjob") }}
+{{- $c := $e.cronjob }}
+# Sends the notifications MantisBT queues, so web requests never wait on the
+# SMTP server (config_inc.php sets $g_email_send_using_cronjob = ON). Same
+# image, config and credentials as the web pods; only PHP's CLI runs, without
+# the image's entrypoint, Apache or PHP-FPM.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "mantis.fullname" . }}-email
+  labels:
+    {{- include "mantis.labels" . | nindent 4 }}
+    app.kubernetes.io/component: email
+spec:
+  schedule: {{ $c.schedule | quote }}
+  concurrencyPolicy: {{ $c.concurrencyPolicy }}
+  {{- with $c.startingDeadlineSeconds }}
+  startingDeadlineSeconds: {{ . }}
+  {{- end }}
+  successfulJobsHistoryLimit: {{ $c.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $c.failedJobsHistoryLimit }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "mantis.labels" . | nindent 8 }}
+        app.kubernetes.io/component: email
+    spec:
+      # No retries: the next scheduled run picks up whatever is still queued.
+      backoffLimit: 0
+      {{- with $c.activeDeadlineSeconds }}
+      activeDeadlineSeconds: {{ . }}
+      {{- end }}
+      template:
+        metadata:
+          labels:
+            {{- include "mantis.labels" . | nindent 12 }}
+            app.kubernetes.io/component: email
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "mantis.serviceAccountName" . }}
+          automountServiceAccountToken: false
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.podSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: send-emails
+              image: {{ include "mantis.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              {{- with .Values.securityContext }}
+              securityContext:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              command:
+                - php
+                - /var/www/html/mantis/scripts/send_emails.php
+              env:
+                - name: MANTIS_CONFIG_FOLDER
+                  value: /mantis/config/
+              {{- with $c.resources }}
+              resources:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              volumeMounts:
+                {{- include "mantis.configVolumeMounts" . | nindent 16 }}
+          volumes:
+            {{- include "mantis.configVolumes" . | nindent 12 }}
+          {{- with .Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

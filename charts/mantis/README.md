@@ -240,6 +240,50 @@ OpenShift requires for `externalCertificate` (4.16 and later). The Secret
 must be in the release's namespace, and termination must be `edge` or
 `reencrypt`.
 
+### Email
+
+```yaml
+mantis:
+  email:
+    enabled: true
+    from: mantis@example.com
+    delivery: cronjob        # or request, MantisBT's default
+    smtp:
+      host: smtp.example.com
+      port: 587
+      connectionMode: tls
+      auth: true
+      username: mantis@example.com   # or leave empty: `smtp-user` in mantis.existingSecret
+      password: ...                  # or `smtp-password` in mantis.existingSecret
+```
+
+Leave `smtp.username` empty to keep the SMTP username out of the values as
+well. It's then read from `mantis.existingSecret`, key `smtp-user`. That suits
+providers whose username is itself a credential, such as an API token.
+
+`delivery` sets when MantisBT hands the notifications it queues to the SMTP
+server:
+
+- `request` (MantisBT's default) sends them at the end of the web request
+  that queued them. The browser already has its answer by then, but the
+  PHP-FPM worker stays busy until the SMTP server has taken every message, and
+  it keeps that user's PHP session locked the whole time. With a slow or
+  throttling SMTP server, the user's next pages wait on that lock until PHP-FPM
+  kills them (`execution timed out`, 503), and the worker itself can stay busy
+  for minutes, because PHP-FPM's `request_terminate_timeout` doesn't apply to
+  a request that has already answered.
+- `cronjob` sets `$g_email_send_using_cronjob = ON` and adds a CronJob,
+  `<release>-email`, that runs MantisBT's `scripts/send_emails.php` on
+  `email.cronjob.schedule` (every minute by default), so web requests never
+  talk to the SMTP server. Notifications leave up to one interval later. Runs
+  don't overlap, and a run stuck on the SMTP server is stopped after
+  `email.cronjob.activeDeadlineSeconds`. What it hadn't sent stays queued for
+  the next run. Messages MantisBT forces out at once (account creation,
+  password reset) are still sent by the request.
+
+The CronJob's pods log the result of each run. Raise MantisBT's log level
+(`$g_log_level = LOG_EMAIL;` in `mantis.extraConfig`) to see each message.
+
 ### LDAP / Active Directory
 
 ```yaml
@@ -348,7 +392,8 @@ configuration check. A failing hook stops the pod.
 | `mantis.url` | | public URL, derived from `route.host` or `ingress.host` if set |
 | `mantis.timezone` | `UTC` | |
 | `mantis.administration.enabled` | `false` | exposes `<contextPath>/admin/` |
-| `mantis.email.*` | off | SMTP settings |
+| `mantis.email.*` | off | SMTP settings; see [Email](#email) |
+| `mantis.email.delivery` | `request` | `request`, or `cronjob` to send from a CronJob |
 | `mantis.ldap.*` | off | LDAP / Active Directory login |
 | `mantis.oidc.*` | off | single sign-on through OpenID Connect |
 | `mantis.plugins.archives` | `[]` | plugins downloaded at start, pinned by SHA-256 |
@@ -393,7 +438,8 @@ oc create secret generic mantis-app \
   --from-literal=oidc-crypto-passphrase="$(openssl rand -hex 32)"   # with mantis.oidc
 ```
 
-Add `smtp-password` and `ldap-bind-password` if you use them. The OIDC client
+Add `smtp-password` and `ldap-bind-password` if you use them, and
+`smtp-user` if `mantis.email.smtp.username` is empty. The OIDC client
 secret can go in it as `oidc-client-secret`, or in a Secret of its own
 (`mantis.oidc.existingSecret`).
 

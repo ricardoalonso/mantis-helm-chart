@@ -60,9 +60,18 @@ stringData:
     $g_smtp_port = {{ int $m.email.smtp.port }};
     $g_smtp_connection_mode = {{ $m.email.smtp.connectionMode | include "mantis.php.string" }};
     {{- if $m.email.smtp.auth }}
+    {{- if $m.email.smtp.username }}
     $g_smtp_username = {{ $m.email.smtp.username | include "mantis.php.string" }};
+    {{- else }}
+    $g_smtp_username = trim( file_get_contents( '/mantis/secrets/app/smtp-user' ) );
+    {{- end }}
     $g_smtp_password = trim( file_get_contents( '/mantis/secrets/app/smtp-password' ) );
     {{- end }}
+    {{- end }}
+    {{- if eq $m.email.delivery "cronjob" }}
+    # Queued notifications are sent by the {{ include "mantis.fullname" . }}-email CronJob
+    # (scripts/send_emails.php), not at the end of the request that queued them.
+    $g_email_send_using_cronjob = ON;
     {{- end }}
     {{- else }}
     # Off until SMTP is configured (mantis.email in the values).

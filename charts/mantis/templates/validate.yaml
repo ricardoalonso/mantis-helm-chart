@@ -60,6 +60,11 @@ something that installs and then does not work.
 {{- /* Nothing to check here: the key has to exist in a Secret we cannot see at render time. */ -}}
 {{- else if and .Values.mantis.email.enabled .Values.mantis.email.smtp.auth (not .Values.mantis.email.smtp.password) }}
 {{- fail "mantis.email.smtp.auth is on but mantis.email.smtp.password is empty" }}
+{{- else if and .Values.mantis.email.enabled .Values.mantis.email.smtp.auth (not .Values.mantis.email.smtp.username) }}
+{{- fail "mantis.email.smtp.auth is on but mantis.email.smtp.username is empty (or put it in mantis.existingSecret under smtp-user)" }}
+{{- end }}
+{{- if not (has (toString .Values.mantis.email.delivery) (list "request" "cronjob")) }}
+{{- fail (printf "mantis.email.delivery %q must be request or cronjob" (toString .Values.mantis.email.delivery)) }}
 {{- end }}
 
 {{- $m := .Values.mantis }}

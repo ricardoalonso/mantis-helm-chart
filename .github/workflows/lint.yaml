@@ -47,6 +47,19 @@ jobs:
             --set 'mantis.hooks.10-hello\.sh=echo hello' \
             --set mantis.httpd.https.enabled=true > /dev/null
           echo "ok full"
+      - name: render the email delivery modes
+        run: |
+          for d in request cronjob; do
+            helm template t charts/mantis --set database.skipOperatorCheck=true \
+              --set mantis.email.enabled=true,mantis.email.delivery=$d \
+              --set mantis.email.smtp.host=smtp.example.com,mantis.email.smtp.auth=true \
+              --set mantis.email.smtp.username=mantis,mantis.email.smtp.password=secret > /dev/null
+            echo "ok $d"
+          done
+          helm template t charts/mantis --set database.skipOperatorCheck=true \
+            --set mantis.existingSecret=mantis-app,mantis.email.enabled=true,mantis.email.delivery=cronjob \
+            --set mantis.email.smtp.host=smtp.example.com,mantis.email.smtp.auth=true > /dev/null
+          echo "ok username from existingSecret"
       - name: render the TLS options
         run: |
           helm template t charts/mantis --set database.skipOperatorCheck=true \

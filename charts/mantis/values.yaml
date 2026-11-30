@@ -61,9 +61,10 @@ mantis:
 
   # Use a Secret you manage instead of the chart's generated one. It must
   # contain the keys `admin-password` and `crypto-master-salt`, plus
-  # `smtp-password` if email.smtp.auth is on, `ldap-bind-password` if
-  # ldap.enabled and ldap.bindDn are set, and `oidc-crypto-passphrase`
-  # (at least 32 characters) if oidc.enabled is on.
+  # `smtp-password` if email.smtp.auth is on (and `smtp-user` if
+  # email.smtp.username is empty), `ldap-bind-password` if ldap.enabled and
+  # ldap.bindDn are set, and `oidc-crypto-passphrase` (at least 32
+  # characters) if oidc.enabled is on.
   existingSecret: ""
 
   attachments:
@@ -83,12 +84,49 @@ mantis:
     from: ""
     fromName: Mantis Bug Tracker
     returnPath: ""
+
+    # When the notifications MantisBT queues are handed to the SMTP server.
+    #   request  MantisBT's default: at the end of the web request that queued
+    #            them. The browser already has its answer, but the PHP-FPM
+    #            worker stays busy, and keeps that user's session locked,
+    #            until the SMTP server has taken every message. A slow or
+    #            throttling server then stalls the user's next pages until
+    #            PHP-FPM's request_terminate_timeout kills them (503).
+    #   cronjob  A CronJob runs MantisBT's scripts/send_emails.php on
+    #            email.cronjob.schedule, so web requests never talk to SMTP.
+    #            Notifications leave up to one schedule interval later.
+    #            Messages MantisBT forces out at once (account creation,
+    #            password reset) are still sent by the request.
+    delivery: request
+    cronjob:
+      schedule: "* * * * *"
+      # A run that is still going when the next one is due is left alone;
+      # the next one is skipped.
+      concurrencyPolicy: Forbid
+      # Stops a run stuck on an unresponsive SMTP server. Messages it had not
+      # sent stay queued for the next run; one that was being sent when it was
+      # stopped may go out twice.
+      activeDeadlineSeconds: 300
+      # A run that could not start within this window is skipped.
+      startingDeadlineSeconds: 60
+      successfulJobsHistoryLimit: 1
+      failedJobsHistoryLimit: 3
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          memory: 256Mi
+
     smtp:
       host: ""
       port: 587
       # "", "tls" (STARTTLS) or "ssl"
       connectionMode: tls
       auth: false
+      # Written into config_inc.php. Leave it empty to read it from
+      # mantis.existingSecret, key `smtp-user`, instead (for providers whose
+      # username is itself a credential, such as an API token).
       username: ""
       # Stored in the chart's Secret. With mantis.existingSecret, put it there
       # under `smtp-password` instead.
